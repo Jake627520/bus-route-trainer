@@ -41,7 +41,15 @@
     "tailwindcss": "^4",
     "tsx": "4.20.6",
     "typescript": "^5",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.5"
   },
-  "description": "Queensland bus driver route learning and memory trainer"
+  "description": "Queensland bus driver route learning and memory trainer",
+  "overrides": {
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.1"
+    },
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.2"
+    }
+  }
 }
