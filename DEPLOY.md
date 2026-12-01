@@ -72,6 +72,7 @@
 - 手機實機：Android 用 Chrome 開網站 → 首頁「每日複習提醒」按「開啟」→ 允許通知。iPhone 要**先加到主畫面**再從主畫面開啟。
 - 手動觸發一次：`curl -H "Authorization: Bearer $CRON_SECRET" https://<網址>/api/cron/review-reminders`。有到期卡片、且今天沒練習過，應收到「你有 N 張卡片待複習」。回應 `{"data":{"skipped":true}}` 代表 VAPID 變數沒設好。
 - 同一天再打一次不應再收到（每日去重）。登出後該裝置不應再收到通知。
+- **端點允許名單**：只接受已知瀏覽器推播服務的 HTTPS endpoint（Chrome／Firefox／Safari／Windows Edge 等）。任意其他 HTTPS URL 在訂閱時回 `400 INVALID_SUBSCRIPTION`（訊息固定、不回顯 URL），不會入庫。已經存進資料庫的不合格端點，下次提醒 cron 會刪掉，而且不會對那個 URL 發請求。允許的主機與更新方式見 `src/application/push/allowed-push-endpoints.ts`。瀏覽器改用新推播主機時改那個檔案並補測試，不要改成接受任意 HTTPS，也不要用環境變數放寬名單。這不需要資料庫 migration。
 
 ## PWA 驗證（Change 51）
 部署後用手機 Chrome／Safari 開網站：選單應出現「加到主畫面／安裝」；開飛航模式再開 App 應看到「目前離線」頁而非瀏覽器錯誤。`/sw.js`、`/manifest.webmanifest`、`/offline.html` 與圖示不需登入即可存取（`src/proxy.ts` 已排除）。緊急停用 SW 見 HANDOFF.md。

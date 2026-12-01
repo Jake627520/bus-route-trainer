@@ -16,7 +16,11 @@ const post = (path: string, body: unknown, cookie?: string) =>
     headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
-const sub = { endpoint: 'https://push.example/dev1', keys: { p256dh: 'P', auth: 'A' }, locale: 'en' };
+const sub = {
+  endpoint: 'https://fcm.googleapis.com/fcm/send/dev1-token-should-not-leak',
+  keys: { p256dh: 'P', auth: 'A' },
+  locale: 'en',
+};
 
 describe('Change 52: push routes (integration)', () => {
   let driverId: string;
@@ -44,10 +48,30 @@ describe('Change 52: push routes (integration)', () => {
     it('400 for malformed JSON', async () => {
       expect((await subscribe(post('/api/push/subscribe', '{nope', cookie))).status).toBe(400);
     });
+    it('401 without a session even when the endpoint is not an allowlisted push service', async () => {
+      const res = await subscribe(post('/api/push/subscribe', { ...sub, endpoint: 'https://127.0.0.1/latest' }));
+      expect(res.status).toBe(401);
+    });
     it('400 INVALID_SUBSCRIPTION for a non-https endpoint', async () => {
       const res = await subscribe(post('/api/push/subscribe', { ...sub, endpoint: 'http://x.example' }, cookie));
       expect(res.status).toBe(400);
       expect((await res.json()).error.code).toBe('INVALID_SUBSCRIPTION');
+    });
+    it('400 INVALID_SUBSCRIPTION for a non-allowlisted https URL and does not store it', async () => {
+      const endpoint = 'https://example.com/not-a-push-service';
+      const res = await subscribe(post('/api/push/subscribe', { ...sub, endpoint }, cookie));
+      expect(res.status).toBe(400);
+      const body = await res.json();
+      expect(body.error.code).toBe('INVALID_SUBSCRIPTION');
+      expect(body.error.message).toBe('Invalid push subscription');
+      expect(JSON.stringify(body)).not.toContain('example.com');
+      expect(await prisma.pushSubscription.count()).toBe(0);
+    });
+    it('400 INVALID_SUBSCRIPTION when keys are missing, even for an allowlisted endpoint', async () => {
+      const res = await subscribe(post('/api/push/subscribe', { endpoint: sub.endpoint }, cookie));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe('INVALID_SUBSCRIPTION');
+      expect(await prisma.pushSubscription.count()).toBe(0);
     });
     it('stores the subscription for the logged-in driver and is idempotent', async () => {
       expect((await subscribe(post('/api/push/subscribe', sub, cookie))).status).toBe(200);
@@ -58,9 +82,9 @@ describe('Change 52: push routes (integration)', () => {
     });
     it('409 once the per-driver device cap is reached', async () => {
       for (let i = 0; i < 10; i++) {
-        await subscribe(post('/api/push/subscribe', { ...sub, endpoint: `https://push.example/${i}` }, cookie));
+        await subscribe(post('/api/push/subscribe', { ...sub, endpoint: `https://fcm.googleapis.com/fcm/send/${i}` }, cookie));
       }
-      const res = await subscribe(post('/api/push/subscribe', { ...sub, endpoint: 'https://push.example/extra' }, cookie));
+      const res = await subscribe(post('/api/push/subscribe', { ...sub, endpoint: 'https://fcm.googleapis.com/fcm/send/extra' }, cookie));
       expect(res.status).toBe(409);
       expect((await res.json()).error.code).toBe('TOO_MANY_SUBSCRIPTIONS');
     });
@@ -123,6 +147,29 @@ describe('Change 52: push routes (integration)', () => {
       expect(wp.sendNotification).not.toHaveBeenCalled();
     });
 
+    it('does not contact a stored non-allowlisted endpoint, even when cards are due, and drops it', async () => {
+      setEnv(env);
+      wp.sendNotification.mockResolvedValue({ statusCode: 201 });
+      const endpoint = 'https://example.com/not-a-push-service';
+      await prisma.pushSubscription.create({
+        data: { driverId, endpoint, p256dh: 'P', auth: 'A', locale: 'zh-TW' },
+      });
+      const p = await prisma.driverVariantProgress.create({
+        data: { driverId, routeId: 'R', directionId: 0, targetVariantKey: 'V' },
+      });
+      await prisma.learningCard.create({
+        data: { progressId: p.id, cardKey: 'NEXT_STOP::a->b', cardType: 'NEXT_STOP', nextReviewAt: new Date('2020-01-01') },
+      });
+      const res = await call('Bearer cron-secret');
+      const body = await res.json();
+      expect(res.status).toBe(200);
+      expect(body.data.removed).toBe(1);
+      expect(body.data.sent).toBe(0);
+      expect(wp.sendNotification).not.toHaveBeenCalled();
+      expect(await prisma.pushSubscription.count({ where: { endpoint } })).toBe(0);
+      expect(JSON.stringify(body)).not.toContain('example.com');
+    });
+
     it('sends the due-count reminder (count only) and reports counts, not subscription data', async () => {
       setEnv(env);
       wp.sendNotification.mockResolvedValue({ statusCode: 201 });
@@ -131,7 +178,7 @@ describe('Change 52: push routes (integration)', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.data).toMatchObject({ sent: 1, failed: 0, removed: 0 });
-      expect(JSON.stringify(body)).not.toContain('push.example');
+      expect(JSON.stringify(body)).not.toContain('token-should-not-leak');
       expect(wp.sendNotification).toHaveBeenCalledTimes(1);
       const [, payload] = wp.sendNotification.mock.calls[0];
       expect(JSON.parse(payload)).toEqual({ title: '待複習提醒', body: '你有 2 張卡片待複習', url: '/' });

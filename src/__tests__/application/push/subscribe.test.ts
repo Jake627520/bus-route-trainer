@@ -45,12 +45,27 @@ describe('Change 52: subscribe / unsubscribe', () => {
   });
 
   it.each([
+    ['mozilla push service', 'https://updates.push.services.mozilla.com/wpush/v2/abc'],
+    ['apple push service', 'https://web.push.apple.com/3/device/abc'],
+    ['windows push service', 'https://wns2-db5p.notify.windows.com/w/?token=abc'],
+  ])('stores a subscription for %s', async (_name, endpoint) => {
+    const repo = new InMemoryPushRepo();
+    await new SubscribeToPushUseCase(repo).execute({ driverId: 'd1', ...valid, endpoint });
+    expect(repo.rows).toHaveLength(1);
+    expect(repo.rows[0].endpoint).toBe(endpoint);
+  });
+
+  it.each([
     ['http endpoint', { ...valid, endpoint: 'http://push.example/x' }],
     ['not a URL', { ...valid, endpoint: 'nope' }],
     ['javascript URL', { ...valid, endpoint: 'javascript:alert(1)' }],
+    ['non-allowlisted https URL', { ...valid, endpoint: 'https://example.com/hook' }],
+    ['lookalike host', { ...valid, endpoint: 'https://fcm.googleapis.com.evil.com/fcm/send/abc' }],
+    ['userinfo', { ...valid, endpoint: 'https://user:pass@fcm.googleapis.com/fcm/send/abc' }],
+    ['explicit port', { ...valid, endpoint: 'https://fcm.googleapis.com:8443/fcm/send/abc' }],
     ['missing keys', { ...valid, keys: undefined }],
     ['empty p256dh', { ...valid, keys: { p256dh: '', auth: 'a' } }],
-    ['huge endpoint', { ...valid, endpoint: 'https://x.example/' + 'a'.repeat(3000) }],
+    ['huge endpoint', { ...valid, endpoint: 'https://fcm.googleapis.com/fcm/send/' + 'a'.repeat(3000) }],
     ['non-string auth', { ...valid, keys: { p256dh: 'p', auth: 5 } }],
   ])('rejects invalid input: %s', async (_name, input) => {
     const repo = new InMemoryPushRepo();
@@ -64,14 +79,14 @@ describe('Change 52: subscribe / unsubscribe', () => {
     const repo = new InMemoryPushRepo();
     const uc = new SubscribeToPushUseCase(repo);
     for (let i = 0; i < MAX_SUBSCRIPTIONS_PER_DRIVER; i++) {
-      await uc.execute({ driverId: 'd1', ...valid, endpoint: `https://push.example/${i}` });
+      await uc.execute({ driverId: 'd1', ...valid, endpoint: `https://fcm.googleapis.com/fcm/send/${i}` });
     }
     await expect(
-      uc.execute({ driverId: 'd1', ...valid, endpoint: 'https://push.example/extra' }),
+      uc.execute({ driverId: 'd1', ...valid, endpoint: 'https://fcm.googleapis.com/fcm/send/extra' }),
     ).rejects.toMatchObject({ code: 'TOO_MANY_SUBSCRIPTIONS' });
     // 已存在的 endpoint 重新訂閱不算超額
     await expect(
-      uc.execute({ driverId: 'd1', ...valid, endpoint: 'https://push.example/0' }),
+      uc.execute({ driverId: 'd1', ...valid, endpoint: 'https://fcm.googleapis.com/fcm/send/0' }),
     ).resolves.toBeUndefined();
   });
 

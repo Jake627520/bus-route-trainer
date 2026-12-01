@@ -8,7 +8,7 @@ const NOW = new Date('2026-10-14T19:00:00Z');
 const DAY = '2026-10-15';
 
 const sub = (driverId: string, n = 1, locale: 'en' | 'zh-TW' = 'en') => ({
-  driverId, endpoint: `https://push.example/${driverId}/${n}`, p256dh: 'p', auth: 'a', locale,
+  driverId, endpoint: `https://fcm.googleapis.com/fcm/send/${driverId}/${n}`, p256dh: 'p', auth: 'a', locale,
 });
 
 describe('Change 52: SendDailyReviewReminders', () => {
@@ -23,6 +23,34 @@ describe('Change 52: SendDailyReviewReminders', () => {
     sender = new FakeSender();
     uc = new SendDailyReviewRemindersUseCase(repo, stats, sender);
     vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('drops a non-allowlisted endpoint without calling the sender, even when cards are due', async () => {
+    const endpoint = 'https://example.com/not-a-push-service';
+    await repo.upsert({ ...sub('d1'), endpoint });
+    stats.due.set('d1', 5);
+    sender.results.set(endpoint, 'throw');
+    const r = await uc.execute({ now: NOW });
+    expect(r.removed).toBe(1);
+    expect(r.sent).toBe(0);
+    expect(r.failed).toBe(0);
+    expect(sender.sent).toHaveLength(0);
+    expect(repo.rows).toHaveLength(0);
+  });
+
+  it('still sends an allowlisted subscription when another endpoint is not allowlisted', async () => {
+    const bad = 'https://intranet.example/latest';
+    await repo.upsert(sub('d1'));
+    await repo.upsert({ ...sub('d2'), endpoint: bad });
+    stats.due.set('d1', 2);
+    stats.due.set('d2', 2);
+    sender.results.set(bad, 'throw');
+    const r = await uc.execute({ now: NOW });
+    expect(r.sent).toBe(1);
+    expect(r.removed).toBe(1);
+    expect(r.failed).toBe(0);
+    expect(sender.sent).toHaveLength(1);
+    expect(sender.sent[0].endpoint).toBe('https://fcm.googleapis.com/fcm/send/d1/1');
   });
 
   it('sends one reminder with the due count, in the subscriber\'s language', async () => {

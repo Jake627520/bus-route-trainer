@@ -1,4 +1,5 @@
 import webpush from 'web-push';
+import { isAllowedPushEndpoint } from '@/application/push/allowed-push-endpoints';
 import type { PushSendResult, PushSender } from '@/application/push/push.port';
 import type { PushConfig } from './push-config';
 
@@ -15,6 +16,12 @@ export class WebPushSender implements PushSender {
     target: { endpoint: string; p256dh: string; auth: string },
     payload: string,
   ): Promise<PushSendResult> {
+    // 第二道關：即使資料庫裡已有不合格的 endpoint，也不要把它交給 web-push。
+    // 不記錄 endpoint（裡面可能是呼叫端塞進來的 URL 或推播 token）。
+    if (!isAllowedPushEndpoint(target.endpoint)) {
+      console.error('[push] refused a notification target that is not an allowlisted push service');
+      return 'gone';
+    }
     try {
       await webpush.sendNotification(
         { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
