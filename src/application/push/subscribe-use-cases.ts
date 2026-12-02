@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_LOCALE, isLocale } from '@/i18n/config';
+import { isAllowedPushEndpoint } from './allowed-push-endpoints';
 import type { PushSubscriptionRepository } from './push.port';
 import { MAX_SUBSCRIPTIONS_PER_DRIVER } from './reminder-config';
 
@@ -15,19 +16,9 @@ export class PushSubscriptionError extends Error {
   }
 }
 
-const httpsUrl = z
-  .string()
-  .max(2048)
-  .refine((v) => {
-    try {
-      return new URL(v).protocol === 'https:';
-    } catch {
-      return false;
-    }
-  });
-
 const subscriptionSchema = z.object({
-  endpoint: httpsUrl,
+  // 主機允許名單（含 https／長度／解析器一致性）。失敗訊息不回顯 URL。
+  endpoint: z.string().max(2048).refine(isAllowedPushEndpoint),
   keys: z.object({
     p256dh: z.string().min(1).max(256),
     auth: z.string().min(1).max(256),

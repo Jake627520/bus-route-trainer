@@ -1,4 +1,5 @@
 import { toAppDateString, toAppDayStart } from '@/application/common/app-timezone';
+import { isAllowedPushEndpoint } from './allowed-push-endpoints';
 import type {
   PushSender,
   PushSubscriptionRecord,
@@ -81,6 +82,15 @@ export class SendDailyReviewRemindersUseCase {
     result: SendRemindersResult,
   ): Promise<void> {
     try {
+      // 舊資料或繞過訂閱 API 寫入的 URL 也不能成為發送目標。刪除且不呼叫 sender。
+      if (!isAllowedPushEndpoint(sub.endpoint)) {
+        await this.subscriptions.deleteById(sub.id);
+        result.removed++;
+        console.error('[push] dropped a subscription that is not an allowlisted push service', {
+          subscriptionId: sub.id,
+        });
+        return;
+      }
       const { due, practised } = await factsFor(sub.driverId);
       if (due <= 0) {
         await this.subscriptions.markChecked(sub.id, day);

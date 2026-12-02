@@ -76,6 +76,7 @@ self.addEventListener('activate', (e) => e.waitUntil(
 - 去重欄位 `push_subscription.last_checked_day`（Brisbane 日）：同日跑第二次不會重發；暫時性失敗不標記，同日重跑會重試。
 - 手動觸發：`curl -H "Authorization: Bearer $CRON_SECRET" https://<網址>/api/cron/review-reminders`，回應只有計數（sent／skippedNoDue／skippedPractised／removed／failed）。
 - 雲端開發環境連不到 Google／Apple 推播服務，**真的推到手機只能上線後人工驗證**（見 DEPLOY.md）。
+- 訂閱 endpoint 必須落在 `src/application/push/allowed-push-endpoints.ts` 的瀏覽器推播主機名單（不是任意 HTTPS）。不合格的不入庫；已經在庫裡的，下次提醒會刪除且不對該 URL 發請求。新增主機只改那個檔案並補測試。沒有 schema 變更。
 
 ## 下一步候選（尚無提案，需與人確認）
 - 題目品質：約 9.2% 的站名兩種新題型皆不適用，仍用舊的辨識站名。
